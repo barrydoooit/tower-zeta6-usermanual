@@ -34,9 +34,16 @@ and large outputs in your project directory.
 
 ## 4. Verify Slurm, then run on a GPU
 
+Z6 splits its two 96 GB RTX PRO 6000 Blackwell GPUs by default into **four
+isolated `48 GB` hardware slices** (`g48` default partition; `gpu` remains a
+compatible alias), and dynamically merges a card to **full `96 GB`** (`g96`
+partition) without rebooting when requested. Every partition enforces a **3-day
+(`3-00:00:00` / 72-hour)** maximum job wall time.
+
 Run the short allocation in [Runbook 06](runbook/06-interactive-allocation/README.md),
 then clone these public examples and submit the
-[single-GPU template](runbook/07-single-gpu-job/single-gpu.sbatch):
+[single-GPU template](runbook/07-single-gpu-job/single-gpu.sbatch) (`1 x 48 GB`
+slice by default):
 
 ```bash
 git clone https://github.com/barrydoooit/tower-zeta6-usermanual.git ~/tower-zeta6-usermanual
@@ -47,10 +54,19 @@ cp runbook/07-single-gpu-job/gpu-smoke.py .
 sbatch jobs/single-gpu.sbatch
 ```
 
-For distributed PyTorch, use
-[Runbook 08 and its two-GPU template](runbook/08-two-gpu-job/README.md) only if
-the Portal shows a maximum concurrent GPU allocation of two. New accounts
-normally receive one.
+When a single-GPU model genuinely requires more than `48 GB` VRAM (up to
+`96 GB`), submit to `g96` instead:
+
+```bash
+sbatch --partition=g96 jobs/single-gpu.sbatch
+```
+
+Note that `g48` (and `gpu`) allocates **1 isolated `48 GB` slice per job**
+(`--gpus=2` on `g48` or `gpu` is rejected). For `2 x 96 GB` distributed
+PyTorch across both physical GPUs, use
+[Runbook 08 and its two-GPU `g96` template](runbook/08-two-gpu-job/README.md)
+only if the Portal shows a maximum concurrent GPU allocation of two. New
+accounts normally receive one.
 
 ## 5. Watch or cancel the job
 

@@ -11,8 +11,8 @@ changing a key, environment or workload.
 | 04 | [Storage and transfer](04-storage-and-transfer/README.md) | Project path found and data placed correctly |
 | 05 | [Python environment](05-python-environment/README.md) | Reproducible user environment created |
 | 06 | [Interactive allocation](06-interactive-allocation/README.md) | Slurm and GPU visibility verified |
-| 07 | [Single-GPU job](07-single-gpu-job/README.md) | One-GPU batch template submitted |
-| 08 | [Two-GPU job](08-two-gpu-job/README.md) | Two-worker PyTorch job submitted |
+| 07 | [Single-GPU job](07-single-gpu-job/README.md) | `48 GB` slice (`g48`) or `96 GB` full-card (`g96`) job submitted |
+| 08 | [Two-GPU job](08-two-gpu-job/README.md) | Two-node (`2 x 96 GB` on `g96`) PyTorch DDP job submitted |
 | 09 | [Job arrays](09-job-arrays/README.md) | Independent runs queued safely |
 | 10 | [Monitor and troubleshoot](10-monitor-and-troubleshoot/README.md) | Jobs inspected, diagnosed or cancelled |
 

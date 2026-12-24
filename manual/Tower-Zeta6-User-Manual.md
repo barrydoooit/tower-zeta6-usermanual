@@ -2,8 +2,8 @@
 
 ## Complete User Manual
 
-**Edition:** 1.2<br>
-**Verified:** 11 November 2026<br>
+**Edition:** 1.3<br>
+**Verified:** 24 December 2026<br>
 **Service contact:** `b.y.ding@tudelft.nl`
 
 ## Contents
@@ -58,18 +58,33 @@ The supported path is:
 The Portal password is not a Linux password. Linux password authentication is
 disabled, and the service never emails a plaintext SSH password.
 
-### 2.2 Compute resources
+### 2.2 Compute resources and GPU slice partitions
 
-The default `gpu` partition currently contains one compute node with:
+The physical workstation houses two NVIDIA RTX PRO 6000 Blackwell Max-Q GPUs
+(`2 x 96 GB`), presented by Slurm as **two logical nodes** on the same host:
 
-- 66 schedulable logical CPUs;
-- 249,000 MB configured Slurm memory; and
-- two NVIDIA RTX PRO 6000 Blackwell Max-Q GPUs.
+- `tower-zeta6` (GPU 0): **34** schedulable logical CPUs and **118,000 MB**
+  configured host memory;
+- `tower-zeta6-g1` (GPU 1): **32** schedulable logical CPUs and **118,000 MB**
+  configured host memory;
+- **66** schedulable logical CPUs and **236,000 MB** configured host memory in
+  total (additional cores and host RAM are reserved for host OS, login-VM and
+  laboratory capture services).
 
-Host and login services reserve additional CPU and memory that are not
-available to jobs. Request only what the workload needs. Resource availability
-and policy may change; `sinfo` and `scontrol show node tower-zeta6` show current
-scheduler data.
+By default, each physical GPU is partitioned with NVIDIA Multi-Instance GPU
+(MIG) into **two hardware-isolated `48 GB` slices (`2g.48gb`)**, providing a
+**4-slice uniform pool (`4 x 48 GB = 192 GB` total)**:
+
+| Partition | Default | Hardware allocated per job | Typical use |
+|---|---|---|---|
+| `g48` (alias `gpu`) | Yes | `1 x 48 GB` isolated MIG slice (`48,512 MiB` ECC-usable VRAM, 94 SMs) | Standard single-GPU training, evaluation, job arrays and interactive tests (`1` slice per job) |
+| `g96` (`--gpus=1`) | No | `1 x 96 GB` full RTX PRO 6000 (`97,251 MiB` ECC-usable VRAM, 188 SMs; dynamically merged without reboot) | Single-GPU models requiring more than `48 GB` VRAM |
+| `g96` (`--nodes=2`) | No | `2 x 96 GB` across both physical GPUs (`--ntasks-per-node=1 --gpus-per-task=1`) | Two-GPU NCCL / DistributedDataParallel training (requires approved 2-GPU account limit) |
+
+Laboratory camera capture sessions also lease `1 x 48 GB` slice on demand
+through Slurm and return it automatically after inactivity, leaving the
+remaining slices open to compute jobs. Request only what the workload needs;
+`sinfo` and `scontrol show nodes` display live scheduler data.
 
 ## 3. Account application and approval
 
@@ -222,16 +237,26 @@ each experiment.
 All substantial CPU, memory and GPU work must run through Slurm. A request
 normally specifies:
 
-- `--partition=gpu`;
-- `--time=HH:MM:SS`;
-- `--gpus=N` for GPU work;
-- `--ntasks` and `--cpus-per-task`;
-- `--mem` or `--mem-per-cpu`; and
+- `--partition=g48` (default `48 GB` slice; `--partition=gpu` is a compatible
+  alias) or `--partition=g96` (full-card `96 GB`);
+- `--time=HH:MM:SS` (or `D-HH:MM:SS`, up to **3 days / `3-00:00:00`**);
+- `--gpus=1` (or `--nodes=2 --ntasks-per-node=1 --gpus-per-task=1` for
+  `2 x 96 GB` on `g96`);
+- `--ntasks` and `--cpus-per-task` (keep single-node jobs at or below `32` CPUs
+  so they fit either logical GPU node);
+- `--mem` or `--mem-per-cpu` (keep single-node jobs at or below `110G`, within
+  each logical node's `118,000 MB` limit); and
 - unique `%x`/`%j` log paths.
 
 The default memory is 3,000 MB per allocated CPU, but explicit realistic memory
-is preferred. There is no configured maximum wall time; always provide one and
-discuss runs expected to exceed 24 hours.
+is preferred. **Every partition enforces a hard maximum wall time of 3 days
+(`3-00:00:00` / 72 hours / 4,320 minutes)**; requests exceeding 3 days are
+rejected immediately at submission. Checkpoint long jobs regularly and discuss
+multi-day campaigns expected to exceed 24 hours.
+
+Partitions `g48` and `gpu` allocate **1 isolated `48 GB` MIG slice per job**
+(`--gpus=1`); requesting `--gpus=2` on `g48` or `gpu` is rejected because MIG
+slices do not support multi-slice peer-to-peer / NCCL communication.
 
 A job may not request more GPUs than the maximum concurrent GPU count shown in
 the Portal. Slurm rejects such a job immediately with a message stating the
@@ -267,30 +292,42 @@ sbatch jobs/my-job.sbatch
 `#SBATCH` directives are read only before the first executable shell command.
 Shell variables are not expanded inside those directives.
 
-### 9.1 Single GPU
+### 9.1 Single GPU (`48 GB` slice default or `96 GB` full card)
 
-The supported example requests one GPU, performs a CUDA preflight and runs a
-small PyTorch calculation. Copy the
+The supported single-GPU example defaults to `--partition=g48 --gpus=1`
+(`1 x 48 GB` isolated MIG slice, `48,512 MiB` usable VRAM, 94 SMs), performs a
+CUDA preflight and runs a small PyTorch calculation. Copy the
 [single-GPU template](https://github.com/barrydoooit/tower-zeta6-usermanual/blob/main/runbook/07-single-gpu-job/single-gpu.sbatch),
 then replace only its final smoke-test command with the project entry point.
 
-### 9.2 Two GPUs
+When a single-GPU model genuinely exceeds `48 GB` VRAM, submit to
+`--partition=g96 --gpus=1` (`97,251 MiB` usable VRAM, 188 SMs). If both
+physical GPUs are currently serving `48 GB` slices, Slurm holds the job safely
+in `PENDING` (`z6:await-mode96`), drains active `48 GB` work on one GPU, merges
+its two `48 GB` slices into a native `96 GB` GPU without rebooting, runs the
+job, and splits the card back into `2 x 48 GB` slices 15 seconds after idle.
 
-For ordinary single-node PyTorch Distributed, request two GPUs and let one
-Slurm task start two workers with `torchrun --nproc-per-node=2`. Use the
+### 9.2 Two GPUs (`2 x 96 GB` distributed training)
+
+Because each logical node in `g96` exposes `1 x 96 GB` GPU (`tower-zeta6` for
+GPU 0 and `tower-zeta6-g1` for GPU 1), a two-GPU PyTorch Distributed job
+requests both logical nodes (`--partition=g96 --nodes=2 --ntasks-per-node=1
+--gpus-per-task=1`) and launches one `torchrun` worker per logical node via
+`srun`. Use the
 [two-GPU template](https://github.com/barrydoooit/tower-zeta6-usermanual/blob/main/runbook/08-two-gpu-job/two-gpu-torchrun.sbatch).
 This template is available only to accounts whose Portal allocation shows two
-maximum concurrent GPUs; the normal default is one.
+maximum concurrent GPUs (and when no active or upcoming camera capture
+reservation holds a slice on `tower-zeta6-g1`); the normal default is one.
 
-Framework-specific launchers may use a different task model. Confirm their
-documentation instead of mixing a Snellius template with the Z6 resource
-profile. `--exclusive` is not required merely because both GPUs are requested.
+To run two **independent** `48 GB` runs in parallel instead of a single coupled
+`2 x 96 GB` DDP job, submit two `--gpus=1` jobs or a `%2` job array on `g48`.
 
 ### 9.3 Arrays
 
-Arrays are appropriate for independent parameter values. Limit concurrency to
-real capacity, for example `#SBATCH --array=0-3%2` for at most two simultaneous
-one-GPU elements. See
+Arrays are appropriate for independent parameter values across the `4 x 48 GB`
+slice pool (`--partition=g48 --gpus=1`). Limit concurrency to your approved
+account limit, for example `#SBATCH --array=0-3%2` for at most two simultaneous
+`48 GB` slice elements (`%1` for one-GPU accounts). See
 [Runbook 09](https://github.com/barrydoooit/tower-zeta6-usermanual/tree/main/runbook/09-job-arrays).
 
 ## 10. Monitoring and cancellation
@@ -312,9 +349,13 @@ active processes **only for GPUs on which your own Slurm job is currently
 for JSON output. When you have no running GPU job, live GPU telemetry is not
 shown.
 
-`Resources` normally means requested hardware is occupied. `Priority` normally
-means the scheduler is holding the job behind other work. Cancel broken, idle
-or unnecessary work promptly.
+`Resources` normally means requested hardware is occupied by another compute job
+or an active camera capture lease. `Priority` normally means the scheduler is
+holding the job behind other work. `JobHeldUser` with comment `z6:await-mode96`
+(or `z6:await-mode48`) indicates that the host daemon is draining and
+dynamically morphing a physical GPU between `2 x 48 GB` slices and `1 x 96 GB`
+full-card mode; leave the job queued and it will start automatically. Cancel
+broken, idle or unnecessary work promptly.
 
 Completed jobs disappear from `squeue`. Inspect historical records with
 `sacct -j JOB_ID --format=JobID,State,Elapsed,AllocTRES`; durable stdout/stderr
@@ -372,11 +413,15 @@ Confirm the script requested a GPU, runs through Slurm and activates the
 intended environment. Inspect `CUDA_VISIBLE_DEVICES`. Running on the login VM
 cannot expose a GPU and is not a workaround.
 
-### Memory failure
+### Memory failure or rejected GPU / time request
 
-Distinguish host-memory failure from CUDA device-memory failure. Increase
-`--mem` for the former; reduce model/batch size or use an appropriate
-distributed strategy for the latter.
+Distinguish host-memory failure from CUDA device-memory failure. Keep single-node
+host `--mem` at or below `110G` (`118,000 MB` configured per logical node). On
+`g48` (`48 GB` VRAM), reduce model/batch size or submit to `-p g96 --gpus=1`
+(`96 GB` VRAM) when a single-GPU model exceeds `48 GB`. Remember that `g48` and
+`gpu` accept only `--gpus=1` (`1` slice per job), `2 x 96 GB` DDP uses `-p g96
+--nodes=2 --ntasks-per-node=1 --gpus-per-task=1`, and all partitions reject
+wall times longer than **3 days (`3-00:00:00` / 72 hours)**.
 
 ### Disk quota exceeded
 
@@ -430,7 +475,8 @@ sinfo
 squeue -u "$USER"
 gpustat
 gpustat -i 2
-sbatch JOB.sbatch
+sbatch JOB.sbatch                  # default g48: 1 x 48 GB MIG slice
+sbatch -p g96 --gpus=1 JOB.sbatch  # dynamic 1 x 96 GB full GPU
 scontrol show job JOB_ID
 scancel JOB_ID
 df -h "$HOME" /projects

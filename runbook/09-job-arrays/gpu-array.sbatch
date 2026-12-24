@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #SBATCH --job-name=learning-rate-sweep
-#SBATCH --partition=gpu
+#SBATCH --partition=g48
 #SBATCH --time=04:00:00
 #SBATCH --array=0-3%2
 #SBATCH --gpus=1

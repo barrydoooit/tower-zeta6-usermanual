@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #SBATCH --job-name=single-gpu
-#SBATCH --partition=gpu
+#SBATCH --partition=g48
 #SBATCH --time=04:00:00
 #SBATCH --gpus=1
 #SBATCH --ntasks=1

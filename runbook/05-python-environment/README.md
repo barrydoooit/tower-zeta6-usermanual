@@ -43,10 +43,11 @@ versions.
 ## Verify on an allocated GPU
 
 The login VM has no GPU, so `torch.cuda.is_available()` is expected to be false
-there. Verify through Slurm:
+there. Verify through Slurm on one `48 GB` slice (`g48` default partition, or
+alias `gpu`):
 
 ```bash
-srun --partition=gpu --time=00:05:00 --gpus=1 --ntasks=1 \
+srun --partition=g48 --time=00:05:00 --gpus=1 --ntasks=1 \
   --cpus-per-task=2 --mem=4G \
   bash -lc 'source ~/venvs/z6-pytorch/bin/activate && python - <<"PY"
 import torch
